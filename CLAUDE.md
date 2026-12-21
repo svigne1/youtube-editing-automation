@@ -126,6 +126,15 @@ a 3-second HyperFrames title takes ~4 s.
 - **Subtitles go above the head** (`captionY` 0.17, the template default). Lower placements covered the
   mouth (62%), and on the chest (75%) they still touched the chin and spilled into YouTube's bottom UI.
   Only move them for a specific video if the creator asks, e.g. when the framing leaves no room above the head.
+- **The cut feel: 0.12 s before each phrase, 0.35 s after it, and pauses of 0.45 s or more removed.**
+  (Confirmed by the creator on 2026-12-21 after the Skydive Safety Short: "I couldn't cut it this accurately,
+  this precise, and I have always been trying to cut it this way.") These are the `trim-silence` defaults
+  (`--pad 0.12`, `--end-pad 0.35`, `--min-silence 0.45`), and they work because speech is lopsided. Words
+  *start* sharply, so a short 0.12 s lead-in keeps the cut into each sentence snappy. Words *end* slowly: the
+  last sound fades out over a few tenths of a second and the room echo trails after it, so a 0.35 s tail lets
+  every sentence finish and "breathe" before the next one starts. The video still moves fast, because every
+  pause of 0.45 s or more is cut, but it doesn't sound cut. Keep these numbers for every video. If the creator
+  wants tighter pacing, lower `--min-silence`; never shorten `--end-pad`, which brings back abrupt, clipped cuts.
 
 ## Lessons learned (do not repeat these mistakes)
 
