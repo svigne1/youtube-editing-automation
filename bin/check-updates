@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: check-updates
+# Compares installed tool versions with the latest available. Changes nothing.
+set -uo pipefail
+source "$(dirname "$0")/env.sh"
+cd "$YEA_ROOT"
+
+echo "== Homebrew tools (FFmpeg, yt-dlp, whisper.cpp, Node 22) =="
+HOMEBREW_NO_AUTO_UPDATE=1 brew update --quiet >/dev/null 2>&1 || true
+out="$(brew outdated --verbose ffmpeg yt-dlp whisper.cpp node@22 2>/dev/null)"
+if [[ -z "$out" ]]; then echo "all up to date"; else echo "$out"; fi
+echo "  installed:"
+brew list --versions ffmpeg yt-dlp whisper.cpp node@22 | sed 's/^/    /'
+
+for proj in templates/remotion templates/hyperframes; do
+  [[ -f "$proj/package.json" ]] || continue
+  echo
+  echo "== npm packages in $proj =="
+  (cd "$proj" && npm outdated --long 2>/dev/null) || true
+  (cd "$proj" && [[ -z "$(npm outdated 2>/dev/null)" ]] && echo "all up to date")
+done
+
+echo
+echo "To update: brew upgrade ffmpeg yt-dlp whisper.cpp node@22"
+echo "           cd templates/remotion && npx remotion upgrade"
+echo "           cd templates/hyperframes && npm install hyperframes@latest"
+echo "Then update the version table in CLAUDE.md."

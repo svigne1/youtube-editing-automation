@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Convert whisper.cpp full JSON (-ojf) into Remotion Caption[] JSON, one entry per word.
+
+Usage: whisper-to-captions <whisper.json> [output.captions.json]
+
+Whisper's tokens are pieces of UTF-8 bytes; a Tamil letter can be split across two tokens.
+The file is read as latin-1 so every byte survives, the bytes of each word are joined,
+and only then decoded as UTF-8. Words start at tokens that begin with a space.
+"""
+import json, sys
+from pathlib import Path
+
+
+def main():
+    src = Path(sys.argv[1])
+    dst = Path(sys.argv[2]) if len(sys.argv) > 2 else src.with_suffix(".captions.json")
+    data = json.loads(src.read_bytes().decode("latin-1"))
+
+    words = []  # each: {"b": bytes, "from": ms, "to": ms, "p": [probs]}
+    for seg in data["transcription"]:
+        for tok in seg.get("tokens", []):
+            text = tok["text"]
+            if text.startswith("[_") or not text:
+                continue
+            b = text.encode("latin-1")
+            start_new = b.startswith(b" ") or not words or words[-1].get("seg") is not seg
+            if start_new:
+                words.append({"b": b, "from": tok["offsets"]["from"], "to": tok["offsets"]["to"], "p": [tok.get("p", 1.0)], "seg": seg})
+            else:
+                w = words[-1]
+                w["b"] += b
+                w["to"] = tok["offsets"]["to"]
+                w["p"].append(tok.get("p", 1.0))
+
+    captions = []
+    for w in words:
+        text = w["b"].decode("utf-8", errors="replace")
+        if not text.strip():
+            continue
+        if not text.startswith(" "):
+            text = " " + text
+        captions.append({
+            "text": text,
+            "startMs": w["from"],
+            "endMs": max(w["to"], w["from"] + 1),
+            "timestampMs": (w["from"] + w["to"]) // 2,
+            "confidence": round(min(w["p"]), 3),
+        })
+
+    dst.write_text(json.dumps(captions, ensure_ascii=False, indent=1), encoding="utf-8")
+    low = [c["text"].strip() for c in captions if c["confidence"] < 0.4]
+    print(dst)
+    print(f"{len(captions)} words; low-confidence (check these): {', '.join(low) or 'none'}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

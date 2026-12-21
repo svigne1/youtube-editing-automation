@@ -1,0 +1,24 @@
+# Installed packages and build output
+node_modules/
+renders/
+out/
+dist/
+build/
+
+# Large downloads (Whisper models, ~2 GB)
+/models/*.bin
+
+# Personal footage and per-video work: never published
+/projects/
+/inbox/
+/references/
+
+# Secrets and machine-local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Logs and OS clutter
+*.whisper.log
+*.log
+.DS_Store

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Cut silences / dead air out of a clip with FFmpeg.
+
+Usage:
+  trim-silence <input> <output> [--noise -35] [--min-silence 0.45] [--pad 0.12] [--end-pad 0.35] [--dry-run] [--segments keep.json]
+
+--noise        average loudness (RMS dB, 50 ms windows) below which audio counts as silence;
+               raise toward -30 for noisy rooms, lower toward -40 for quiet speakers
+--min-silence  only cut silences longer than this many seconds
+--pad          seconds kept before each phrase starts
+--end-pad      seconds kept after each phrase ends; longer than --pad because word endings
+               (the "f" in "safe", the "-ty" in "safety") fade out slowly and read as silence
+--dry-run      print the keep-segments as JSON and exit (no render)
+--segments     render exactly these keep-segments (JSON from --dry-run, hand-edited); skips detection
+"""
+import argparse, json, re, subprocess, sys
+
+
+def duration(path):
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], text=True)
+    return float(out.strip())
+
+
+WIN = 0.05  # seconds per loudness window
+
+
+def silences(path, noise, min_sil):
+    """Silences = runs of 50 ms windows whose average (RMS) loudness is below `noise` dB, lasting >= min_sil.
+
+    RMS rather than ffmpeg's silencedetect (which looks at peaks), so breaths, clicks and chair
+    noise between sentences count as silence instead of speech.
+    """
+    proc = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-map", "0:a:0", "-af",
+         f"aresample=16000,asetnsamples={int(16000 * WIN)},astats=metadata=1:reset=1,"
+         "ametadata=print:key=lavfi.astats.Overall.RMS_level", "-f", "null", "-"],
+        capture_output=True, text=True)
+    levels = [-99.0 if v.endswith("inf") else float(v)
+              for v in re.findall(r"RMS_level=(-?[\d.]+|-inf)", proc.stderr)]
+    sil, run_start = [], None
+    for i, db in enumerate(levels + [0.0]):  # sentinel closes a trailing run
+        if db < noise and i < len(levels):
+            run_start = i if run_start is None else run_start
+        elif run_start is not None:
+            if (i - run_start) * WIN >= min_sil:
+                sil.append((run_start * WIN, i * WIN))
+            run_start = None
+    return sil
+
+
+def keep_segments(total, sil, pad, end_pad):
+    # Merge silences that touch (silencedetect can report one long pause as two back-to-back ones).
+    merged = []
+    for s, e in sil:
+        e = total if e is None else e
+        if merged and s - merged[-1][1] < 0.05:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    # Speech = the gaps between silences; drop blips under 0.1 s (clicks, breaths).
+    speech, cur = [], 0.0
+    for s, e in merged:
+        if s - cur >= 0.1:
+            speech.append([cur, s])
+        cur = e
+    if total - cur >= 0.1:
+        speech.append([cur, total])
+    # Pad each speech run, never past the file edges, and merge runs whose padding overlaps.
+    keep = []
+    for s, e in speech:
+        s, e = max(0.0, s - pad), min(total, e + end_pad)
+        if keep and s <= keep[-1][1]:
+            keep[-1][1] = e
+        else:
+            keep.append([s, e])
+    return [tuple(k) for k in keep]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("input"); ap.add_argument("output")
+    ap.add_argument("--noise", type=float, default=-35)
+    ap.add_argument("--min-silence", type=float, default=0.45)
+    ap.add_argument("--pad", type=float, default=0.12)
+    ap.add_argument("--end-pad", type=float, default=0.35)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--segments", help="JSON list of {start,end} to keep (e.g. an edited --dry-run output); skips detection")
+    a = ap.parse_args()
+
+    total = duration(a.input)
+    if a.segments:
+        segs = [(float(x["start"]), float(x["end"])) for x in json.load(open(a.segments))]
+    else:
+        segs = keep_segments(total, silences(a.input, a.noise, a.min_silence), a.pad, a.end_pad)
+    kept = sum(e - s for s, e in segs)
+    print(f"original {total:.2f}s -> kept {kept:.2f}s in {len(segs)} segments", file=sys.stderr)
+    if a.dry_run:
+        print(json.dumps([{"start": round(s, 3), "end": round(e, 3)} for s, e in segs], indent=1))
+        return
+
+    parts = []
+    for i, (s, e) in enumerate(segs):
+        parts.append(f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS[v{i}];"
+                     f"[0:a:0]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}];")
+    concat = "".join(f"[v{i}][a{i}]" for i in range(len(segs))) + f"concat=n={len(segs)}:v=1:a=1[v][a]"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", a.input,
+         "-filter_complex", "".join(parts) + concat, "-map", "[v]", "-map", "[a]",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", a.output], check=True)
+    print(a.output)
+
+
+if __name__ == "__main__":
+    main()

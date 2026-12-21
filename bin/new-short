@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Usage: new-short <slug>   -> creates projects/YYYY-MM-DD-<slug>/ with standard subfolders
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+slug="${1:?usage: new-short <slug>}"
+dir="$ROOT/projects/$(date +%F)-$slug"
+mkdir -p "$dir"/{raw,work,captions,out}
+cat > "$dir/notes.md" <<NOTES
+# $(date +%F) — $slug
+
+- Language: (en / ta / mixed)
+- Hook:
+- References:
+- Status: raw footage needed in raw/
+NOTES
+echo "$dir"

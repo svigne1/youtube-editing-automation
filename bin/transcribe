@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: transcribe <video-or-audio> [lang: mixed|auto|ta|en] [model: turbo|fast-en]
+# mixed = English/Tamil code-switching: language is detected per sentence (see transcribe-mixed).
+# Writes <name>.wav, <name>.srt and <name>.json (word/token timestamps) next to the output prefix in ./captions if run inside a short folder, else beside the input.
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+in="${1:?usage: transcribe <file> [mixed|auto|ta|en] [turbo|fast-en]}"
+lang="${2:-auto}"
+case "${3:-turbo}" in
+  turbo) model="$WHISPER_MODEL_DEFAULT" ;;
+  fast-en) model="$WHISPER_MODEL_FAST_EN"; lang=en ;;
+  *) echo "unknown model $3" >&2; exit 1 ;;
+esac
+base="$(basename "${in%.*}")"
+outdir="$(dirname "$in")"
+[[ "$(basename "$outdir")" == "work" || "$(basename "$outdir")" == "raw" ]] && outdir="$(dirname "$outdir")/captions"
+mkdir -p "$outdir"
+wav="$outdir/$base.wav"
+ffmpeg -hide_banner -loglevel error -y -i "$in" -map 0:a:0 -ar 16000 -ac 1 -c:a pcm_s16le "$wav"
+if [[ "$lang" == "mixed" ]]; then
+  "$(dirname "$0")/transcribe-mixed" "$wav" "$outdir/$base" "$model" 2>"$outdir/$base.whisper.log" || { tail -20 "$outdir/$base.whisper.log" >&2; exit 1; }
+else
+  whisper-cli -m "$model" -l "$lang" -f "$wav" -osrt -ojf -of "$outdir/$base" 2>"$outdir/$base.whisper.log" >/dev/null || { tail -20 "$outdir/$base.whisper.log" >&2; exit 1; }
+fi
+rm -f "$wav"
+echo "$outdir/$base.srt"
+echo "$outdir/$base.json"

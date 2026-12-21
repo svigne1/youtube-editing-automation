@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Usage: fetch-ref <url>  -> downloads a reference video (+ info json, subtitles) into references/
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+url="${1:?usage: fetch-ref <url>}"
+yt-dlp -f "bv*[height<=1080]+ba/b" --merge-output-format mp4 \
+  --write-info-json --write-subs --write-auto-subs --sub-langs "en.*,ta.*" --convert-subs srt \
+  -o "$ROOT/references/%(upload_date)s-%(extractor)s-%(id)s/%(title).80B.%(ext)s" "$url"

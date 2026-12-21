@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Usage: render-short <project-dir> <video relative to project> <captions.json relative to project> [output.mp4] [extra JSON props]
+# Renders the Remotion "Short" template (9:16, 30fps) with the day's project folder as the public dir.
+# Example: render-short projects/2026-12-20-tools work/clip-trimmed.mp4 captions/clip-trimmed.captions.json
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+proj="$(cd "${1:?project dir}" && pwd)"
+video="${2:?video path relative to project}"
+caps="${3:-}"
+out="${4:-$proj/out/final.mp4}"
+extra="${5:-}"; [[ -z "$extra" ]] && extra="{}"
+props="$(python3 -c 'import json,sys; p={"videoSrc":sys.argv[1],"captionsSrc":sys.argv[2]}; p.update(json.loads(sys.argv[3])); print(json.dumps(p))' "$video" "$caps" "$extra")"
+mkdir -p "$(dirname "$out")"
+out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"  # absolute: we cd into the template below
+cd "$YEA_ROOT/templates/remotion"
+npx remotion render src/index.ts Short "$out" --public-dir="$proj" --props="$props" --log=error
+echo "$out"

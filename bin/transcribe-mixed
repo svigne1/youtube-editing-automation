@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Transcribe English/Tamil code-switched audio: one language decision per sentence, not per 30 s window.
+
+Usage: transcribe-mixed <wav 16k mono> <output prefix> <model path> [--gap 0.2] [--noise -32]
+
+Splits the audio at pauses >= --gap seconds (0.2 suits audio already cut by trim-silence;
+use ~0.8 on untrimmed footage), runs whisper-cli with language auto-detection on each chunk,
+and stitches the results into <prefix>.json (same shape as whisper-cli -ojf, with a "language" on each
+segment) and <prefix>.srt. Detections other than en/ta are retried as English.
+Called by `transcribe <file> mixed`.
+"""
+import argparse, json, re, subprocess, sys, tempfile
+from pathlib import Path
+
+ALLOWED = {"en", "ta"}
+
+
+def speech_chunks(wav, noise, gap, total):
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", wav, "-af",
+                        f"silencedetect=noise={noise}dB:d={gap}", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", p.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr)]
+    chunks, cur = [], 0.0
+    for i, s in enumerate(starts):
+        if s - cur > 0.15:
+            chunks.append([max(0.0, cur - 0.15), min(total, s + 0.15)])
+        cur = ends[i] if i < len(ends) else total
+    if total - cur > 0.15:
+        chunks.append([max(0.0, cur - 0.15), total])
+    # Padding can make neighbours overlap after trimming: let them meet halfway instead.
+    for a, b in zip(chunks, chunks[1:]):
+        if a[1] > b[0]:
+            mid = (a[1] + b[0]) / 2
+            a[1] = b[0] = mid
+    # Very short chunks detect language poorly: merge anything under 1.2 s into its neighbour.
+    merged = []
+    for c in chunks:
+        if merged and (c[1] - c[0] < 1.2 or merged[-1][1] - merged[-1][0] < 1.2):
+            merged[-1][1] = c[1]
+        else:
+            merged.append(c)
+    return merged
+
+
+def run_whisper(model, wav, lang, prefix):
+    subprocess.run(["whisper-cli", "-m", model, "-l", lang, "-f", wav, "-ojf", "-of", prefix],
+                   capture_output=True, check=True)
+    data = json.loads(Path(prefix + ".json").read_bytes().decode("latin-1"))
+    return data
+
+
+def detected_language(data):
+    return data.get("result", {}).get("language", "")
+
+
+def ts(ms):
+    h, ms = divmod(int(ms), 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("wav"); ap.add_argument("prefix"); ap.add_argument("model")
+    ap.add_argument("--gap", type=float, default=0.2)
+    ap.add_argument("--noise", type=float, default=-32)
+    a = ap.parse_args()
+
+    total = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                           "-of", "csv=p=0", a.wav], text=True))
+    chunks = speech_chunks(a.wav, a.noise, a.gap, total)
+    out = {"transcription": [], "chunks": []}
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (s, e) in enumerate(chunks):
+            cw = f"{tmp}/c{i}.wav"
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{s}", "-to", f"{e}",
+                            "-i", a.wav, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", cw], check=True)
+            data = run_whisper(a.model, cw, "auto", f"{tmp}/c{i}")
+            lang = detected_language(data)
+            if lang not in ALLOWED:
+                data = run_whisper(a.model, cw, "en", f"{tmp}/c{i}")
+                lang = "en"
+            off = int(round(s * 1000))
+            for seg in data["transcription"]:
+                seg["language"] = lang
+                seg["offsets"] = {k: v + off for k, v in seg["offsets"].items()}
+                for tok in seg.get("tokens", []):
+                    tok["offsets"] = {k: v + off for k, v in tok["offsets"].items()}
+                out["transcription"].append(seg)
+            out["chunks"].append({"startMs": off, "endMs": int(round(e * 1000)), "language": lang})
+            print(f"chunk {i}: {s:6.2f}-{e:6.2f}s  {lang}", file=sys.stderr)
+
+    # latin-1 round trip keeps Whisper's raw UTF-8 bytes intact for whisper-to-captions.
+    Path(a.prefix + ".json").write_bytes(json.dumps(out, ensure_ascii=False, indent=1).encode("latin-1"))
+    lines = []
+    for n, seg in enumerate(out["transcription"], 1):
+        text = seg["text"].encode("latin-1").decode("utf-8", errors="replace").strip()
+        lines += [str(n), f"{ts(seg['offsets']['from'])} --> {ts(seg['offsets']['to'])}", text, ""]
+    Path(a.prefix + ".srt").write_text("\n".join(lines), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
