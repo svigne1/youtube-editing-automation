@@ -21,7 +21,7 @@ Installed and tested on 2026-12-19 (Apple M2 Pro, macOS 26.6). After any upgrade
 
 | Tool | What it does here | Installed via | Version |
 |---|---|---|---|
-| **FFmpeg** | Cuts silences and mistakes, trims, concatenates, resizes, normalizes audio, encodes the final MP4 | Homebrew (`ffmpeg`) | 9.1 |
+| **FFmpeg** | Cuts silences and mistakes, trims, concatenates, resizes, encodes the final MP4 | Homebrew (`ffmpeg`) | 9.1 |
 | **yt-dlp** | Downloads reference videos (YouTube, Reels, TikTok, X…) so Claude can study pacing, hooks and structure | Homebrew (`yt-dlp`) | 2026.12.12 |
 | **whisper.cpp** | Local speech-to-text with timestamps, running on the Mac's built-in GPU (Metal). The CLI is `whisper-cli` | Homebrew (`whisper.cpp`) | 1.9.6 |
 | **Whisper model: large-v3-turbo** | Default model. Multilingual: English, Tamil and mixed audio | `models/ggml-large-v3-turbo.bin` | large-v3-turbo (ggml, 1.5 GB) |
@@ -135,6 +135,14 @@ a 3-second HyperFrames title takes ~4 s.
   every sentence finish and "breathe" before the next one starts. The video still moves fast, because every
   pause of 0.45 s or more is cut, but it doesn't sound cut. Keep these numbers for every video. If the creator
   wants tighter pacing, lower `--min-silence`; never shorten `--end-pad`, which brings back abrupt, clipped cuts.
+- **Keep the recorded audio as it is: the original wins.** (Tested on the Skydive Safety Short, 2026-12-21.)
+  Every FFmpeg audio tool that runs without installing anything was tried, alone and together: `highpass`,
+  `afftdn` and `anlmdn` (noise reduction), `agate`, `equalizer` (mud cut, clarity boost), `deesser`,
+  `speechnorm` (evening out volume), `acompressor`, `dialoguenhance` and `loudnorm` (YouTube's −14 LUFS).
+  Watching them matched to the video, the creator preferred the original over every one of them. Noise
+  reduction sounded worst and `speechnorm` made the background pump; the rest were too subtle to beat the
+  original. Their recordings are already clean (room noise about 20 dB below the voice). So don't add audio
+  processing or suggest it: only cut the audio and re-encode it. Revisit only if the creator asks.
 
 ## Lessons learned (do not repeat these mistakes)
 
