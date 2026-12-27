@@ -16,7 +16,7 @@ This is a log, not a standard style: nothing here is applied to a video unless I
 **Why I like it:** it really has an impact. One of my favorites.
 
 ### The story
-- **Video:** Prayers & God, a YouTube Short (project folder `projects/2026-12-27-prayers-and-god/`).
+- **Video:** Prayers & God, a YouTube Short, uploaded on 2026-12-27.
 - **Where:** the thumbnail only, not inside the video.
 - **Thumbnail text:** PRAYERS DON'T WORK. **Video title:** But I Believe in God. They read as one sentence: the
   thumbnail makes the claim and the title adds the twist.
@@ -39,9 +39,7 @@ Sizes are for a 1080 x 1920 image.
 | Space inside the box | 38 px left and right, 30 px top and bottom |
 | Line spacing | Very tight: the outlines of the two lines overlap by 6 px |
 | Position | Centred. The box runs from 65.5% to 85.4% of the height |
-| Photo | Still from 0:01, `work/thumbnails/still-1.0s.png` in the project folder |
-
-**Picture:** `work/thumbnails/v3-shape-options.png` in the project folder. The chosen one is on the **left**.
+| Photo | A still from the first second of the video: face close to the camera, hands together |
 
 **Keep in mind:** this position is only for an uploaded thumbnail image. Inside a video, YouTube's phone buttons and title
 would cover the text, so place it higher.
