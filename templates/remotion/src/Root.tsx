@@ -22,7 +22,7 @@ export const RemotionRoot: React.FC = () => (
       captionsSrc: '',
       captions: [] as Caption[],
       highlightColor: '#FFD400',
-      captionY: 0.17, // above the head: clear of the face and of the YouTube UI (creator choice, 2026-12-19)
+      captionY: 0.72, // on the chest: below the neckline, above the channel name on phones (creator choice, 2026-12-27)
       wordsPerPage: 3,
     } satisfies ShortProps}
     calculateMetadata={async ({props}) => {

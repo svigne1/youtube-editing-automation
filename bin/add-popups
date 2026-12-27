@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Render a trimmed cut with keyword pop-ups, straight from the raw clip in one pass (HDR kept).
+
+Usage: add-popups <raw clip> <segments.json> <popups.json> <out.mp4>
+
+popups.json, times in seconds of the TRIMMED video:
+  [{"text": "CANCER", "start": 28.75, "end": 31.1},
+   {"text": "F = ma", "size": 190, "start": 65.2, "end": 69.37},
+   {"text": "GMm / r", "sup": "2", "start": 84.2, "end": 93.03}]
+size is optional (default 165); sup is an optional superscript.
+"""
+import json, os, subprocess, sys, tempfile
+if len(sys.argv) != 5: sys.exit(__doc__)
+raw, segs, pops, out = sys.argv[1:]
+if os.path.exists(out): sys.exit(f"{out} already exists; choose a new name")
+trc = subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=color_transfer","-of","csv=p=0",raw],
+                     capture_output=True,text=True,check=True).stdout.strip().strip(",")
+if trc != "arib-std-b67":
+    sys.exit(f"{raw} is not iPhone HLG HDR (transfer: {trc or 'unknown'}). The pop-up colours are made for HLG; adapt them first.")
+seg, pop = json.load(open(segs)), json.load(open(pops))
+draw = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../templates/popups/draw.swift")
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run(["swift", draw, os.path.abspath(pops), tmp], check=True)
+    n = len(seg); fc = ""; inp = ["-i", raw]
+    for i, x in enumerate(seg):
+        a, b = x["start"], x["end"]
+        fc += f"[0:v]trim=start={a}:end={b},setpts=PTS-STARTPTS[v{i}];[0:a:0]atrim=start={a}:end={b},asetpts=PTS-STARTPTS[a{i}];"
+    fc += "".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[c0][a]"
+    for k, p in enumerate(pop):
+        f0, f1 = round(p["start"]*30), round(p["end"]*30); N = f1-f0
+        if N < 12: sys.exit(f"{p['text']}: too short, needs at least 0.4 s")
+        d = f"{tmp}/{k}"; os.makedirs(d)
+        for j in range(N):  # 6 frames pop in, hold, 5 frames fade out
+            pic = f"in-{j}" if j < 6 else f"out-{j-(N-5)}" if j >= N-5 else "hold"
+            os.symlink(f"{tmp}/{k}-{pic}.png", f"{d}/{j:04d}.png")
+        inp += ["-framerate", "30", "-i", f"{d}/%04d.png"]
+        fc += (f";[{k+1}:v]crop=1000:300:40:167,scale=out_color_matrix=bt2020:out_range=tv,format=yuva420p10le,setpts=PTS-STARTPTS+{f0}/30/TB[p{k}]"
+               f";[c{k}][p{k}]overlay=40:167:format=yuv420p10:eof_action=pass[c{k+1}]")
+    subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-n",*inp,"-filter_complex",fc,"-map",f"[c{len(pop)}]","-map","[a]",
+        "-c:v","libx264","-preset","medium","-crf","18","-color_primaries","bt2020","-color_trc","arib-std-b67","-colorspace","bt2020nc","-color_range","tv",
+        "-c:a","aac","-b:a","192k","-movflags","+faststart",out], check=True)
+print(out)
